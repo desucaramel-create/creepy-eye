@@ -106,10 +106,12 @@ body {
   line-height: 1.75;
 }
 
-/* Phone: stack the terminal under the eye */
-@media (max-width: 860px) {
+/* Narrow screens: stack the terminal under the eye */
+@media (max-width: 1100px) {
   .terminal { border-left: none;
               border-top: 1px solid var(--line); }
+}
+@media (max-width: 860px) {
   #eyePre { font-size: clamp(4.2px, 1.55vw, 8px); }
 }
 

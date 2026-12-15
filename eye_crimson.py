@@ -40,6 +40,7 @@ class CrimsonEye:
         self.px, self.py = 0, 0          # mouse, in pixels
         self.sx, self.sy = 0.0, 0.0      # smoothed gaze
         self.speed = 0.0
+        self.last_t = time.time()
         self.last_move = time.time()
         self.last_log = 0.0
         self.pupil = 0.31                # STALK starts large
@@ -71,14 +72,20 @@ class CrimsonEye:
         self.px, self.py = event.x, event.y   # pixels, for the log
         nx = (event.x / w) * 2 - 1
         ny = (event.y / h) * 2 - 1
-        self.speed = math.hypot(nx - self.mx, ny - self.my) * 30
+        # speed from the RAW mouse: distance per second,
+        # before any smoothing, so fast sweeps register
+        now = time.time()
+        dt = max(now - self.last_t, 0.001)
+        dist = math.hypot(nx - self.mx, ny - self.my)
+        self.speed = dist / dt
+        self.last_t = now
         self.mx, self.my = nx, ny
         self.last_move = time.time()
 
     def update_state(self):
         idle = time.time() - self.last_move
         centred = math.hypot(self.mx, self.my) < 0.25
-        if self.speed > 6:
+        if self.speed > 3:
             self.state = "OVERDRIVE"
             target_pupil = 0.13          # smallest pupil
         elif idle > 2 and centred:
@@ -88,7 +95,7 @@ class CrimsonEye:
             self.state = "STALK"
             target_pupil = PUPIL_MAX     # 0.31, largest pupil
         # pupil eases toward its target size
-        self.pupil += (target_pupil - self.pupil) * 0.08
+        self.pupil += (target_pupil - self.pupil) * 0.15
 
     def lid_open(self, now):
         # base opening per state: OVERDRIVE droops the most

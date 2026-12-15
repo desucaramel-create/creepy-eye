@@ -9,15 +9,10 @@
 <link rel="preconnect" href="https://fonts.googleapis.com" />
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
 <link href="https://fonts.googleapis.com/css2?family=JetBrains+Mono:wght@400;600;800&family=Archivo:wght@500;700;900&display=swap" rel="stylesheet" />
-<link rel="stylesheet" href="css/style.css?v=1">
+<link rel="stylesheet" href="css/style.css?v=2">
 </head>
 <body>
 <div class="wrap">
-
-  <div class="intro">
-    <h1>THE EYE<br />IS <span class="red">WATCHING.</span></h1>
-    <p>Move your mouse — or drag your finger — and it follows. Get too close, move too fast, or hold still under its gaze and it changes. <b>Python + CSS</b>, built from scratch after <b>@the_pythonic</b>'s crimson ASCII eye.</p>
-  </div>
 
   <!-- ============ LIVE EYE ============ -->
   <section class="window" aria-label="Eye - Crimson, live ASCII eye">
@@ -47,15 +42,12 @@
       </aside>
     </div>
 
-    <div class="controls">
-      <span class="hint">Move fast to push it into OVERDRIVE. Hold still in the centre to make it STARE. It blinks on its own.</span>
-    </div>
   </section>
 
   <!-- ============ CODE ============ -->
   <div class="code-head">
     <h2>The code — Python &amp; CSS</h2>
-    <p>Same eye, two languages. The Python file runs the eye in a desktop window. The CSS is what styles this page. Copy either one, or download the Python file ready for GitHub.</p>
+    <a class="gh-link" href="https://github.com/desucaramel-create/creepy-eye" target="_blank" rel="noopener">View on GitHub</a>
   </div>
 
   <div class="code-grid">
@@ -108,6 +100,7 @@ class CrimsonEye:
         self.px, self.py = 0, 0          # mouse, in pixels
         self.sx, self.sy = 0.0, 0.0      # smoothed gaze
         self.speed = 0.0
+        self.last_t = time.time()
         self.last_move = time.time()
         self.last_log = 0.0
         self.pupil = 0.31                # STALK starts large
@@ -139,14 +132,20 @@ class CrimsonEye:
         self.px, self.py = event.x, event.y   # pixels, for the log
         nx = (event.x / w) * 2 - 1
         ny = (event.y / h) * 2 - 1
-        self.speed = math.hypot(nx - self.mx, ny - self.my) * 30
+        # speed from the RAW mouse: distance per second,
+        # before any smoothing, so fast sweeps register
+        now = time.time()
+        dt = max(now - self.last_t, 0.001)
+        dist = math.hypot(nx - self.mx, ny - self.my)
+        self.speed = dist / dt
+        self.last_t = now
         self.mx, self.my = nx, ny
         self.last_move = time.time()
 
     def update_state(self):
         idle = time.time() - self.last_move
         centred = math.hypot(self.mx, self.my) &lt; 0.25
-        if self.speed &gt; 6:
+        if self.speed &gt; 3:
             self.state = "OVERDRIVE"
             target_pupil = 0.13          # smallest pupil
         elif idle &gt; 2 and centred:
@@ -156,7 +155,7 @@ class CrimsonEye:
             self.state = "STALK"
             target_pupil = PUPIL_MAX     # 0.31, largest pupil
         # pupil eases toward its target size
-        self.pupil += (target_pupil - self.pupil) * 0.08
+        self.pupil += (target_pupil - self.pupil) * 0.15
 
     def lid_open(self, now):
         # base opening per state: OVERDRIVE droops the most
@@ -356,10 +355,12 @@ body {
   line-height: 1.75;
 }
 
-/* Phone: stack the terminal under the eye */
-@media (max-width: 860px) {
+/* Narrow screens: stack the terminal under the eye */
+@media (max-width: 1100px) {
   .terminal { border-left: none;
               border-top: 1px solid var(--line); }
+}
+@media (max-width: 860px) {
   #eyePre { font-size: clamp(4.2px, 1.55vw, 8px); }
 }
 
@@ -377,6 +378,6 @@ body {
 
 <div class="toast" id="toast" role="status"></div>
 
-<script src="js/main.js?v=1"></script>
+<script src="js/main.js?v=2"></script>
 </body>
 </html>
