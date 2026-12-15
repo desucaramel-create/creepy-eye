@@ -15,7 +15,9 @@
   var mx = 0, my = 0;          // target, -1..1
   var rawX = 0, rawY = 0;      // px inside zone, for the log
   var sx = 0, sy = 0;          // smoothed gaze
-  var speed = 0, lastMX = 0, lastMY = 0;
+  var speed = 0;               // raw pointer speed, normalised units per second
+  var lastNX = 0, lastNY = 0, lastEvtT = 0;
+  var overUntil = 0;           // OVERDRIVE holds until this time
   var lastMove = performance.now();
   var hasPointer = false;
 
@@ -34,33 +36,35 @@
     return s;
   }
 
-  function setFromEvent(e){
+  // Speed comes from the RAW pointer, before any gaze smoothing:
+  // distance travelled per second, so a fast sweep registers as fast
+  // no matter how often pointer events fire.
+  function handlePointer(clientX, clientY, t){
     var r = zone.getBoundingClientRect();
-    var px = (e.clientX - r.left), py = (e.clientY - r.top);
-    rawX = Math.max(0, Math.round(px));
-    rawY = Math.max(0, Math.round(py));
-    var nx = (px / r.width) * 2 - 1;
-    var ny = (py / r.height) * 2 - 1;
-    nx = Math.max(-1, Math.min(1, nx));
-    ny = Math.max(-1, Math.min(1, ny));
-    speed = Math.min(30, Math.hypot(nx - lastMX, ny - lastMY) * 42);
-    lastMX = nx; lastMY = ny;
+    var px = clientX - r.left, py = clientY - r.top;
+    rawX = Math.max(0, Math.min(Math.round(r.width), Math.round(px)));
+    rawY = Math.max(0, Math.min(Math.round(r.height), Math.round(py)));
+    var nx = Math.max(-1, Math.min(1, (px / r.width) * 2 - 1));
+    var ny = Math.max(-1, Math.min(1, (py / r.height) * 2 - 1));
+    if (lastEvtT){
+      // dt is capped at 150ms: a single quick jump between two events
+      // still counts as the fast sweep it is, instead of being averaged
+      // away over the whole gap between events.
+      var dt = Math.min(Math.max((t - lastEvtT) / 1000, 0.004), 0.15);
+      var inst = Math.hypot(nx - lastNX, ny - lastNY) / dt;
+      if (inst > speed) speed = inst;   // peaks count; decay happens per frame
+    }
+    lastNX = nx; lastNY = ny; lastEvtT = t;
     mx = nx; my = ny;
     hasPointer = true;
     lastMove = performance.now();
   }
-  zone.addEventListener("pointermove", setFromEvent);
-  zone.addEventListener("pointerdown", setFromEvent);
+  zone.addEventListener("pointermove", function(e){ handlePointer(e.clientX, e.clientY, e.timeStamp); });
+  zone.addEventListener("pointerdown", function(e){ handlePointer(e.clientX, e.clientY, e.timeStamp); });
   window.addEventListener("pointermove", function(e){
-    // keep tracking softly even outside the zone, so it never feels dead
-    var r = zone.getBoundingClientRect();
-    var cx = r.left + r.width / 2, cy = r.top + r.height / 2;
-    var nx = (e.clientX - cx) / (window.innerWidth / 2);
-    var ny = (e.clientY - cy) / (window.innerHeight / 2);
+    // keep tracking even outside the zone, so it never feels dead
     if (e.target !== zone && !zone.contains(e.target)) {
-      mx = Math.max(-1, Math.min(1, nx));
-      my = Math.max(-1, Math.min(1, ny));
-      hasPointer = true;
+      handlePointer(e.clientX, e.clientY, e.timeStamp);
     }
   }, { passive:true });
 
@@ -77,7 +81,7 @@
 
   function baseLid(){
     if (state === "OVERDRIVE") return 0.48;  // half-closed, drooping most
-    if (state === "STARE") return 0.85;      // slightly narrowed
+    if (state === "STARE") return 0.9;       // slightly narrowed
     return 1.0;                              // STALK: wide open
   }
   function lidOpen(now){
@@ -94,23 +98,25 @@
   function updateState(now){
     var idle = now - lastMove;
     var centred = Math.hypot(mx, my) < 0.28;
-    var target;
-    if (speed > 7.5){
-      state = "OVERDRIVE"; target = 0.13;   // smallest pupil
+    var target, ease;
+    if (speed > 2.6) overUntil = now + 700;  // a fast sweep trips OVERDRIVE…
+    if (now < overUntil){
+      state = "OVERDRIVE"; target = 0.13; ease = 0.3;   // …and it holds, pupil snapping small
     } else if (idle > 1800 && centred && hasPointer){
-      state = "STARE"; target = 0.14;
+      state = "STARE"; target = 0.14; ease = 0.16;
     } else {
-      state = "STALK"; target = 0.31;       // largest pupil, calm
+      state = "STALK"; target = 0.31; ease = 0.16;      // largest pupil, calm
     }
-    pupil += (target - pupil) * 0.07;
+    pupil += (target - pupil) * ease;
+    if (Math.abs(target - pupil) < 0.006) pupil = target;  // settle exactly on 0.13 / 0.14 / 0.31
     pupil = Math.max(0.13, Math.min(0.31, pupil));
   }
 
   function render(now){
     idleDrift(now);
-    sx += (mx - sx) * 0.11;
-    sy += (my - sy) * 0.11;
-    speed *= 0.90;
+    sx += (mx - sx) * 0.3;
+    sy += (my - sy) * 0.3;
+    speed *= 0.86;
     updateState(now);
     var lid = lidOpen(now);
     var over = state === "OVERDRIVE";
@@ -154,12 +160,7 @@
         var n = hashNoise(x, y);
 
         if (d < pupilThresh){
-          // specular highlight, upper-left of the pupil
-          if (Math.abs(ix + pupilThresh * irisR * 0.38) < 1.1 && Math.abs(iy + pupilThresh * irisR * 0.42) < 1.9){
-            push("*", "c-hi");
-          } else {
-            push(" ", null); // the black hole
-          }
+          push(" ", null); // the pupil: a solid black disc at every size, in every state
         } else if (d < 1){
           // radial streaks in the iris
           var ang = Math.atan2(iy, ix);
@@ -191,6 +192,7 @@
     zone.classList.toggle("overdrive", over);
     badge.textContent = "[" + state + "]";
     badge.className = "state-badge" + (over ? " over" : (state === "STARE" ? " stare" : ""));
+    if (state !== lastLoggedState){ lastLoggedState = state; writeLog(); }  // log a state change the moment it happens
     roX.textContent = rawX;
     roY.textContent = rawY;
     roYaw.textContent = fmt(sx * 35, 1) + "°";
@@ -200,6 +202,7 @@
 
   // ---------- terminal log ----------
   var logLines = [];
+  var lastLoggedState = "";
   function padSp(n, l){ var s = String(n); while (s.length < l) s = " " + s; return s; }
   function writeLog(){
     // ONE line per update, pixel x/y, exactly like the video:
@@ -260,5 +263,5 @@
   }
   requestAnimationFrame(frame);
   writeLog();
-  setInterval(writeLog, 420);
+  setInterval(writeLog, 150);  // real time: every line prints the pointer as it is right now
 })();
