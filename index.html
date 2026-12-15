@@ -1,0 +1,382 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover" />
+<meta name="color-scheme" content="dark" />
+<link rel="icon" href="data:," />
+<title>Creepy Eye — Eye - Crimson</title>
+<link rel="preconnect" href="https://fonts.googleapis.com" />
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+<link href="https://fonts.googleapis.com/css2?family=JetBrains+Mono:wght@400;600;800&family=Archivo:wght@500;700;900&display=swap" rel="stylesheet" />
+<link rel="stylesheet" href="css/style.css?v=1">
+</head>
+<body>
+<div class="wrap">
+
+  <div class="intro">
+    <h1>THE EYE<br />IS <span class="red">WATCHING.</span></h1>
+    <p>Move your mouse — or drag your finger — and it follows. Get too close, move too fast, or hold still under its gaze and it changes. <b>Python + CSS</b>, built from scratch after <b>@the_pythonic</b>'s crimson ASCII eye.</p>
+  </div>
+
+  <!-- ============ LIVE EYE ============ -->
+  <section class="window" aria-label="Eye - Crimson, live ASCII eye">
+    <div class="titlebar">
+      <div class="win-dots" aria-hidden="true"><i></i><i></i><i></i></div>
+      <div class="t">Eye <span>-</span> Crimson</div>
+      <div class="live">TRACKING</div>
+    </div>
+
+    <div class="stage">
+      <div class="eye-zone" id="eyeZone">
+        <pre id="eyePre" aria-label="ASCII eye that follows your pointer"></pre>
+        <div class="readout">
+          <span class="state-badge" id="stateBadge">[STALK]</span>
+          <span>x <b id="roX">0</b></span>
+          <span>y <b id="roY">0</b></span>
+          <span>yaw <b id="roYaw">+0.0°</b></span>
+          <span>pitch <b id="roPitch">+0.0°</b></span>
+          <span>pupil <b id="roPupil">0.31</b></span>
+        </div>
+      </div>
+
+      <aside class="terminal" aria-label="Live tracking log">
+        <header><span>TERMINAL — eye_crimson.py</span><span class="dot">● REC</span></header>
+        <div id="log" aria-live="off"></div>
+        <div class="term-foot">eye_crimson.py — running <span class="cur"></span></div>
+      </aside>
+    </div>
+
+    <div class="controls">
+      <span class="hint">Move fast to push it into OVERDRIVE. Hold still in the centre to make it STARE. It blinks on its own.</span>
+    </div>
+  </section>
+
+  <!-- ============ CODE ============ -->
+  <div class="code-head">
+    <h2>The code — Python &amp; CSS</h2>
+    <p>Same eye, two languages. The Python file runs the eye in a desktop window. The CSS is what styles this page. Copy either one, or download the Python file ready for GitHub.</p>
+  </div>
+
+  <div class="code-grid">
+    <article class="code-card">
+      <header>
+        <span class="fname">eye_crimson.py</span><span class="lang">PYTHON</span>
+        <span class="sp"></span>
+        <button class="mini-btn" type="button" data-copy="pyCode">COPY</button>
+        <button class="mini-btn" type="button" id="btnDl">DOWNLOAD .PY</button>
+      </header>
+      <pre id="pyCode"># ============================================================
+#  Program : Eye - Crimson
+#  A creepy ASCII eye that follows your mouse.
+#  Language: Python (tkinter, no paid libraries needed)
+# ============================================================
+
+import math
+import random
+import time
+import tkinter as tk
+
+# ---------- settings ----------
+COLS        = 76          # width of the eye, in characters
+ROWS        = 30          # height of the eye, in characters
+BG          = "#030304"   # black background
+CRIMSON     = "#e8102e"   # iris red
+CRIMSON_HI  = "#ff2438"
+SCLERA      = "#cfcdbd"   # pale eye white
+TEAL        = "#19d3c5"   # teal tint on the iris edge
+                          # in STARE and OVERDRIVE
+PUPIL_MIN   = 0.13        # smallest pupil (OVERDRIVE)
+PUPIL_MAX   = 0.31        # largest pupil (STALK, calm)
+
+DENSITY = " .:-=+*#%@"    # dark -&gt; bright characters
+
+
+def hash_noise(x, y):
+    """Stable pseudo-random value per cell, so the eye
+    texture does not flicker every frame."""
+    n = math.sin(x * 127.1 + y * 311.7) * 43758.5453
+    return n - math.floor(n)
+
+
+class CrimsonEye:
+    def __init__(self, root):
+        root.title("Eye - Crimson")
+        root.configure(bg=BG)
+
+        self.mx, self.my = 0.0, 0.0      # mouse, -1..1
+        self.px, self.py = 0, 0          # mouse, in pixels
+        self.sx, self.sy = 0.0, 0.0      # smoothed gaze
+        self.speed = 0.0
+        self.last_move = time.time()
+        self.last_log = 0.0
+        self.pupil = 0.31                # STALK starts large
+        self.state = "STALK"
+        self.blink_at = time.time() + 3
+        self.blink_t = 0.0
+
+        self.view = tk.Text(root, width=COLS, height=ROWS,
+                            bg=BG, fg=SCLERA, bd=0,
+                            font=("Consolas", 11, "bold"))
+        self.view.pack()
+        for tag, colour in [("s1", "#8f8d80"), ("s2", SCLERA),
+                            ("i1", CRIMSON_HI), ("i2", CRIMSON),
+                            ("i3", "#6d0211"), ("teal", TEAL),
+                            ("lid", "#3d3d44"), ("hi", "#ffffff")]:
+            self.view.tag_config(tag, foreground=colour)
+
+        self.log = tk.Text(root, height=7, bg="#0e0e11",
+                           fg="#b9b6aa", bd=0,
+                           font=("Consolas", 9))
+        self.log.pack(fill="x")
+
+        root.bind("&lt;Motion&gt;", self.on_mouse)
+        self.tick()
+
+    def on_mouse(self, event):
+        w = max(root.winfo_width(), 1)
+        h = max(root.winfo_height(), 1)
+        self.px, self.py = event.x, event.y   # pixels, for the log
+        nx = (event.x / w) * 2 - 1
+        ny = (event.y / h) * 2 - 1
+        self.speed = math.hypot(nx - self.mx, ny - self.my) * 30
+        self.mx, self.my = nx, ny
+        self.last_move = time.time()
+
+    def update_state(self):
+        idle = time.time() - self.last_move
+        centred = math.hypot(self.mx, self.my) &lt; 0.25
+        if self.speed &gt; 6:
+            self.state = "OVERDRIVE"
+            target_pupil = 0.13          # smallest pupil
+        elif idle &gt; 2 and centred:
+            self.state = "STARE"
+            target_pupil = 0.14
+        else:
+            self.state = "STALK"
+            target_pupil = PUPIL_MAX     # 0.31, largest pupil
+        # pupil eases toward its target size
+        self.pupil += (target_pupil - self.pupil) * 0.08
+
+    def lid_open(self, now):
+        # base opening per state: OVERDRIVE droops the most
+        # (half-closed), STARE is slightly narrowed,
+        # STALK is wide open
+        if self.state == "OVERDRIVE":
+            base = 0.48
+        elif self.state == "STARE":
+            base = 0.85
+        else:
+            base = 1.0
+        if now &gt; self.blink_at:
+            self.blink_t += 0.25
+            if self.blink_t &gt;= 2:
+                self.blink_t = 0
+                self.blink_at = now + random.uniform(2.4, 5.2)
+        if 0 &lt; self.blink_t &lt; 2:
+            return (0.08 + 0.92 * abs(self.blink_t - 1)) * base
+        return base
+
+    def render(self, now):
+        self.update_state()
+        lid = self.lid_open(now)
+        cx, cy = COLS / 2, ROWS / 2
+        gx = cx + self.sx * COLS * 0.18   # iris centre
+        gy = cy + self.sy * ROWS * 0.28
+
+        self.view.delete("1.0", "end")
+        for y in range(ROWS):
+            for x in range(COLS):
+                nx = (x - cx) / (COLS * 0.46)
+                ny = (y - cy) / (ROWS * 0.48)
+                y_limit = max(0.0, 1 - abs(nx) ** 2.2) ** 0.55
+                if abs(ny) &gt;= y_limit * lid or abs(nx) &gt;= 1:
+                    self.view.insert("end", " ")
+                    continue
+                # iris distance (y stretched: chars are tall)
+                ix, iy = x - gx, (y - gy) * 1.9
+                d = math.hypot(ix, iy) / (COLS * 0.155)
+                if d &lt; self.pupil * 1.35:
+                    self.view.insert("end", " ", ())  # black hole
+                elif d &lt; 1:
+                    ch = DENSITY[min(9, int((1 - d) * 10))]
+                    if (self.state in ("STARE", "OVERDRIVE")
+                            and d &gt; 0.82
+                            and hash_noise(x, y) &gt; 0.2):
+                        tag = "teal"   # teal tint, iris edge
+                    else:
+                        tag = "i1" if d &lt; 0.55 else "i2"
+                    self.view.insert("end", ch, tag)
+                else:
+                    n = hash_noise(x, y)
+                    ch = DENSITY[1 + int(n * 3)]
+                    self.view.insert("end", ch,
+                                     "s2" if n &gt; 0.4 else "s1")
+
+    def write_log(self):
+        # ONE line per update, pixel x/y, exactly like the video:
+        # [MOUSE:IN] x= 776 y= 484 | yaw=+0.01 pitch=+0.04
+        #   | pupil=0.31 | [STALK]
+        self.log.insert("end",
+            f"[MOUSE:IN] x={self.px:4d} y={self.py:4d} | "
+            f"yaw={self.sx:+.2f} pitch={self.sy:+.2f} | "
+            f"pupil={self.pupil:.2f} | [{self.state}]\n")
+        self.log.see("end")
+
+    def tick(self):
+        # ease the gaze toward the mouse
+        self.sx += (self.mx - self.sx) * 0.12
+        self.sy += (self.my - self.sy) * 0.12
+        self.speed *= 0.9
+        now = time.time()
+        self.render(now)
+        # log at most 4 lines per second
+        if now - self.last_log &gt;= 0.25:
+            self.last_log = now
+            self.write_log()
+        root.after(50, self.tick)
+
+
+root = tk.Tk()
+CrimsonEye(root)
+root.mainloop()</pre>
+    </article>
+
+    <article class="code-card">
+      <header>
+        <span class="fname">eye.css</span><span class="lang">CSS</span>
+        <span class="sp"></span>
+        <button class="mini-btn" type="button" data-copy="cssCode">COPY</button>
+      </header>
+      <pre id="cssCode">/* ============================================================
+   Eye - Crimson — page styling
+   Black room, pale sclera, one crimson iris.
+   ============================================================ */
+
+:root {
+  --bg:       #030304;   /* black background        */
+  --crimson:  #e8102e;   /* iris red                */
+  --crimson-hi: #ff2438; /* iris highlight          */
+  --sclera:   #cfcdbd;   /* pale eye white          */
+  --teal:     #19d3c5;   /* rare glitch tint        */
+  --panel:    #0a0a0c;
+  --line:     #26262c;
+}
+
+body {
+  background: #030304;
+  color: #e9e6da;
+  font-family: "JetBrains Mono", monospace;
+}
+
+/* The window the eye lives in */
+.window {
+  background: var(--panel);
+  border: 1px solid var(--line);
+  border-radius: 14px;
+  overflow: hidden;
+  box-shadow: 0 30px 80px rgba(0, 0, 0, .65),
+              0 0 90px rgba(232, 16, 46, .07);
+}
+
+.titlebar {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  padding: 10px 14px;
+  background: linear-gradient(#17171b, #101013);
+  border-bottom: 1px solid var(--line);
+}
+
+/* The eye itself — ASCII in a &lt;pre&gt; */
+.eye-zone {
+  background: radial-gradient(
+    closest-side at 50% 46%,
+    rgba(232, 16, 46, .08), transparent 75%),
+    #000;
+  cursor: crosshair;
+  touch-action: none; /* finger drag = gaze */
+}
+
+#eyePre {
+  font-family: "JetBrains Mono", monospace;
+  font-weight: 600;
+  font-size: clamp(5px, 1.35vw, 11.5px);
+  line-height: 1.08;
+  white-space: pre;
+  text-align: center;
+  user-select: none;
+}
+
+/* Character colours */
+.c-s2   { color: var(--sclera); }              /* sclera, lit   */
+.c-s1   { color: #8f8d80; }                    /* sclera, dim   */
+.c-sv   { color: #7e2a30; }                    /* veins         */
+.c-i1   { color: var(--crimson-hi);
+          text-shadow: 0 0 9px rgba(255,36,56,.75); }
+.c-i2   { color: #c40a22; }                    /* iris, mid     */
+.c-i3   { color: #6d0211; }                    /* iris, dark    */
+.c-teal { color: var(--teal);
+          text-shadow: 0 0 9px rgba(25,211,197,.7); }
+.c-lid  { color: #3d3d44; }                    /* eyelid edge   */
+.c-hi   { color: #fff; text-shadow: 0 0 10px #fff; }
+
+/* OVERDRIVE shake */
+.eye-zone.overdrive #eyePre {
+  animation: jitter .09s infinite;
+}
+@keyframes jitter {
+  0%   { transform: translate(0, 0); }
+  33%  { transform: translate(.6px, -.4px); }
+  66%  { transform: translate(-.6px, .4px); }
+  100% { transform: translate(0, 0); }
+}
+
+/* State badge */
+.state-badge {
+  letter-spacing: .14em;
+  font-weight: 800;
+  padding: 5px 12px;
+  border-radius: 999px;
+  color: var(--crimson-hi);
+  border: 1px solid #4a0d16;
+  background: rgba(232, 16, 46, .08);
+}
+.state-badge.over {
+  color: #06110f;
+  background: var(--teal);
+  border-color: var(--teal);
+}
+
+/* Terminal log */
+.terminal {
+  background: #0e0e11;
+  border-left: 1px solid var(--line);
+  font-size: 11.5px;
+  line-height: 1.75;
+}
+
+/* Phone: stack the terminal under the eye */
+@media (max-width: 860px) {
+  .terminal { border-left: none;
+              border-top: 1px solid var(--line); }
+  #eyePre { font-size: clamp(4.2px, 1.55vw, 8px); }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .eye-zone.overdrive #eyePre { animation: none; }
+}</pre>
+    </article>
+  </div>
+
+  <footer>
+    Built from scratch in Python + CSS after @the_pythonic's “Creepy eye ASCII art”.<br />
+    No song — the video's audio has no name.
+  </footer>
+</div>
+
+<div class="toast" id="toast" role="status"></div>
+
+<script src="js/main.js?v=1"></script>
+</body>
+</html>
